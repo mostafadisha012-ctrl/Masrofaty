@@ -226,7 +226,7 @@ const KEY='masrofaty1', BK='masrofaty1.backup.v1', VER=2;
 const ACC={cash:'كاش',orange:'أورنج كاش',insta:'إنستاباي'};
 const COL={cash:'#0e9f6e',orange:'#f08a24',insta:'#6d4ac7'};
 const T={exp:'مصروف',inc:'دخل',tr:'تحويل'};
-const SCOPE={p:'شخصي',f:'العيلة'};
+const SCOPE={p:'شخصي',f:'العيادة'};
 const BASE=['أكل وشرب','قهوة','مواصلات','بنزين','تسوق','ملابس','صحة وأدوية','ترفيه','فواتير','مصاريف شخصية','أخرى'];
 let R={}, ui={}, rawStore=null, storeErr=false;
 
@@ -240,7 +240,7 @@ function day(n=0,d=new Date()){d=new Date(d);d.setDate(d.getDate()+n);return new
 const today=()=>day();
 function local(){try{localStorage.setItem(KEY,JSON.stringify({R,ui}));storeErr=false}catch(e){storeErr=true}}
 function put(r){r.u=Date.now();R[r.id]=r;local()}
-function cfg(){const d={id:'cfg',open:{cash:0,orange:0,insta:0},cats:[],noon:'14:00',eve:'21:00',on:true,ver:VER};
+function cfg(){const d={id:'cfg',open:{cash:0,orange:0,insta:0},cats:[],noon:'15:00',eve:'22:00',on:true,ver:VER};
   const c=Object.assign({},d,R.cfg||{}); if(!c.open||typeof c.open!=='object')c.open={cash:0,orange:0,insta:0}; R.cfg=c; return c}
 const cats=()=>BASE.concat(cfg().cats||[]);
 const txs=()=>Object.values(R).filter(r=>r&&r.id!=='cfg'&&!r.del).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.at||0)-(a.at||0));
@@ -263,6 +263,8 @@ function migrate(){
     if(!ACC[r.acc]&&r.type!=='tr'){r.acc=ui.lastAcc||'cash';changed=true}
   }
   if(ui.sc!=='f')ui.sc='p';
+  if(c.noon==='14:00'){c.noon='15:00';changed=true}
+  if(c.eve==='21:00'){c.eve='22:00';changed=true}
   if(!ACC[ui.lastAcc]){const m=mostUsedAcc(); ui.lastAcc=m||'cash'; changed=true}
   if(changed) local();
   return changed;
@@ -522,7 +524,7 @@ function txRow(t){
   return `<div class="tx" data-act="edit" data-id="${esc(t.id)}" role="button" tabindex="0">
     <span class="cicon" style="background:${bg}1f;color:${bg}">${ic(icon)}</span>
     <div class="main">
-      <div class="t1">${esc(label)}${(t.sc||'p')==='f'?' <span class="fam">عيلة</span>':''}</div>
+      <div class="t1">${esc(label)}${(t.sc||'p')==='f'?' <span class="fam">عيادة</span>':''}</div>
       <div class="t2">${t.note?esc(t.note)+' · ':''}<span class="dot" style="background:${COL[t.acc]||'#889'}"></span>${esc(ACC[t.acc]||'—')}${t.type==='tr'?' ← '+esc(ACC[t.to]||''):''} · ${esc(t.date)}</div>
     </div>
     <div class="amt" dir="ltr" style="color:${col}">${sign}${fmt(t.amt)}</div></div>`;
@@ -553,14 +555,14 @@ function banner(){
   const c=cfg(),now=new Date().toTimeString().slice(0,5),td=today();
   if(!c.on||ui.done===td||Date.now()<(ui.snooze||0))return '';
   if(!txs().length)return '';
-  if(now>=(c.eve||'21:00')){
+  if(now>=(c.eve||'22:00')){
     const spent=sum(inScope().filter(t=>t.date===td),'exp');
     return `<div class="card"><div class="row"><b class="grow">سجلت كل مصروفات النهارده؟</b><span class="mut">${fmt(spent)} جنيه</span></div>
       <div class="row" style="margin-top:8px"><button class="p grow" data-act="done">أيوه</button>
       <button class="grow" data-act="later">بعد ساعتين</button></div></div>`}
-  if(now>=(c.noon||'14:00')&&!inScope().some(t=>t.date===td))
+  if(now>=(c.noon||'15:00')&&!txs().some(t=>t.date===td))
     return `<div class="card"><div class="row"><span class="grow">لسه ما سجلتش حاجة النهارده</span>
-      <button data-act="later">بعدين</button></div></div>`;
+      <button data-act="later">بعد ساعتين</button></div></div>`;
   return '';
 }
 function viewHome(){
@@ -723,9 +725,9 @@ function viewSettings(){
   <div class="sec"><h2>التذكير</h2></div>
   <div class="card">
     <label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" data-c="on" ${c.on?'checked':''} style="width:auto;min-height:auto"> تذكير داخل التطبيق</label>
-    <div class="srow"><div><label>منتصف اليوم</label><input type="time" data-c="noon" value="${c.noon}"></div>
-      <div><label>سؤال المساء</label><input type="time" data-c="eve" value="${c.eve}"></div></div>
-    <p class="mut" style="margin:8px 0">التنبيه بيظهر جوه التطبيق بس. عشان يوصلك والبرنامج مقفول، نزّل تذكير التقويم.</p>
+    <div class="srow"><div><label>تذكير أول</label><input type="time" data-c="noon" value="${c.noon}"></div>
+      <div><label>تذكير تاني</label><input type="time" data-c="eve" value="${c.eve}"></div></div>
+    <p class="mut" style="margin:8px 0">التنبيه بيظهر جوه التطبيق لما تفتحه. عشان يوصلك والبرنامج مقفول، نزّل تذكير التقويم من هنا، أو استخدم تطبيق الأندرويد.</p>
     <button class="wide" data-act="ics">${ic('cal','ic sm')} نزّل تذكير التقويم</button>
   </div>
   <div class="sec"><h2>النسخة الاحتياطية</h2></div>
@@ -778,9 +780,9 @@ function renderSheet(){
   <div class="srow"><div class="fld" style="flex:1"><label>التاريخ</label>
     <input id="sdt" type="date" value="${S.date}" max="${today()}"></div></div>
   <div class="fld"><label>ملاحظة</label><input id="snt" value="${esc(S.note)}" placeholder="اختياري"></div>
-  <div class="fld"><label>شخصي ولا للعيلة؟</label>
+  <div class="fld"><label>شخصي ولا للعيادة؟</label>
     <div class="seg" style="grid-template-columns:1fr 1fr">
-      ${[['p','شخصي'],['f','العيلة']].map(([k,l])=>`<button data-act="sscope" data-v="${k}" class="${S.sc===k?'sel':''}">${l}</button>`).join('')}</div></div>
+      ${[['p','شخصي'],['f','العيادة']].map(([k,l])=>`<button data-act="sscope" data-v="${k}" class="${S.sc===k?'sel':''}">${l}</button>`).join('')}</div></div>
   <div class="sheetact">
     <button class="p" data-act="ssave">${S.mode==='edit'?'احفظ التعديل':'احفظ'}</button>
     ${S.mode==='edit'?`<button data-act="sdel" style="${S.del?'color:var(--bad);border-color:var(--bad)':''}">${S.del?'تأكيد الحذف':'امسح'}</button>`:''}
@@ -827,7 +829,7 @@ function renderHeader(){
   const show=(tab==='home'||tab==='log');
   $('#scope').style.display=show?'grid':'none';
   $('#hero').style.display='none';
-  if(show)$('#scope').innerHTML=[['p','شخصي','user'],['f','العيلة','users']].map(([k,l,i])=>
+  if(show)$('#scope').innerHTML=[['p','شخصي','user'],['f','العيادة','work']].map(([k,l,i])=>
     `<button data-act="scope" data-v="${k}" class="${(ui.sc||'p')===k?'sel':''}">${ic(i,'ic sm')} ${l}</button>`).join('');
 }
 function renderAll(){

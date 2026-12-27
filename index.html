@@ -240,7 +240,7 @@ function day(n=0,d=new Date()){d=new Date(d);d.setDate(d.getDate()+n);return new
 const today=()=>day();
 function local(){try{localStorage.setItem(KEY,JSON.stringify({R,ui}));storeErr=false}catch(e){storeErr=true}}
 function put(r){r.u=Date.now();R[r.id]=r;local()}
-function cfg(){const d={id:'cfg',open:{cash:0,orange:0,insta:0},cats:[],noon:'15:00',eve:'22:00',on:true,ver:VER};
+function cfg(){const d={id:'cfg',open:{cash:0,orange:0,insta:0},cats:[],noon:'15:00',eve:'23:00',on:true,ver:VER};
   const c=Object.assign({},d,R.cfg||{}); if(!c.open||typeof c.open!=='object')c.open={cash:0,orange:0,insta:0}; R.cfg=c; return c}
 const cats=()=>BASE.concat(cfg().cats||[]);
 const txs=()=>Object.values(R).filter(r=>r&&r.id!=='cfg'&&!r.del).sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.at||0)-(a.at||0));
@@ -264,7 +264,7 @@ function migrate(){
   }
   if(ui.sc!=='f')ui.sc='p';
   if(c.noon==='14:00'){c.noon='15:00';changed=true}
-  if(c.eve==='21:00'){c.eve='22:00';changed=true}
+  if(c.eve==='21:00'||c.eve==='22:00'){c.eve='23:00';changed=true}
   if(!ACC[ui.lastAcc]){const m=mostUsedAcc(); ui.lastAcc=m||'cash'; changed=true}
   if(changed) local();
   return changed;
@@ -390,14 +390,12 @@ function parse(text){
     const s=p.s,h=findAcc(s);
     const o={id:newId(i),amt:p.amt,date:last=p.d||last,note:'',cat:'',
       acc:h[0]?.k||(all.length===1?all[0]:''),to:'',type:'exp',sc:ui.sc||'p'};
-    let type=/(دخل(?!ت)|قبضت|استلمت|مرتب|جالي|جاني|وصلني|اتحولي|حولي |كسبت|بعت )/.test(s)?'inc'
-      :/حولت|تحويل|نقلت|سحبت|اودعت/.test(s)?'tr':'exp';
+    let type=/حولت|تحويل|نقلت|سحبت|اودعت/.test(s)?'tr':'exp';
     if(type==='tr'){const to=h.find(x=>x.to)||h[1],from=h.find(x=>x!==to);
       o.acc=from?.k||'';o.to=to?.k||'';
       if(/سحبت/.test(s)){o.acc=o.acc||(h[0]?.k);o.to=o.to||(o.acc!=='cash'?'cash':'')}}
     const c=cfg().cats.find(c=>s.includes(norm(c)));
     const k=KW.find(([k])=>new RegExp('(^|\\s|و|ال|لل|ب)('+k+')').test(s));
-    if(type==='exp'&&lastType==='inc'&&!k&&!c&&!/دفعت|صرفت/.test(s))type='inc';
     o.type=lastType=type;
     o.cat=c||(k?BASE[k[1]]:'');
     if(!o.cat&&type==='exp')o.cat='أخرى';
@@ -481,7 +479,12 @@ function cycleBatchAcc(){
 
 /* ===== voice ===== */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null, recErr='';
+let rec=null, recErr='', recAlts=[];
+function voiceHint(){
+  if((ui.voiceTips||0)>=2) return;
+  ui.voiceTips=(ui.voiceTips||0)+1; local();
+  toast('لو سمع غلط: قرّب الموبايل من بقك واتكلم عادي.',6000);
+}
 function joinTranscript(results){
   const segs=[...results].map(r=>r[0].transcript.trim()).filter(Boolean);
   const out=[];
@@ -492,8 +495,15 @@ function startVoice(){
   if(rec)return;
   if(!SR){ toast('الصوت مش متاح هنا. اكتب في الخانة تحت.',6000); $('#txt').focus(); return }
   recErr='';
-  rec=new SR(); rec.lang='ar-EG'; rec.continuous=false; rec.interimResults=true; rec.maxAlternatives=1;
-  rec.onresult=e=>{$('#txt').value=joinTranscript(e.results)};
+  rec=new SR(); rec.lang='ar-EG'; rec.continuous=false; rec.interimResults=true; rec.maxAlternatives=5;
+  rec.onresult=e=>{
+    const txt=joinTranscript(e.results);
+    $('#txt').value=txt;
+    try{
+      const last=e.results[e.results.length-1];
+      recAlts=[...last].map(a=>a.transcript.trim()).filter(Boolean);
+    }catch(_){recAlts=[]}
+  };
   rec.onerror=e=>{recErr=e.error||'err'};
   rec.onend=()=>{
     rec=null; $('#mic').classList.remove('on');
@@ -501,7 +511,21 @@ function startVoice(){
       const sc=new URLSearchParams(location.search).get('v')==='1'||location.hash==='#voice';
       toast(sc?'دوس على الميكروفون واتكلم':'محتاج إذن الميكروفون. اكتب في الخانة.',6000);
       $('#txt').focus(); return }
-    if($('#txt').value.trim()) submit(); else toast('ما سمعتش حاجة، جرّب تاني.',4000);
+    const heard=($('#txt').value||'').trim();
+    if(!heard){ toast('ما سمعتش حاجة، جرّب تاني.',4000); return }
+    /* جرّب البدائل قبل ما نستسلم */
+    const tries=[heard,...recAlts.filter(t=>norm(t)!==norm(heard))];
+    for(const t of tries){
+      if(parseInput(t).length){
+        $('#txt').value=t;
+        submit();
+        if(!$('#txt').value){ voiceHint(); }
+        return;
+      }
+    }
+    /* مفيش مبلغ في أي بديل: سيب الكلام في الخانة يعدّله بدل ما يعيد التسجيل */
+    $('#txt').value=heard; $('#txt').focus();
+    toast('كتبت اللي سمعته في الخانة. عدّل الكلمة الغلط واضغط أضف.',7000);
   };
   try{ $('#txt').value=''; rec.start(); $('#mic').classList.add('on'); toast('بتسمعك… اتكلم',2500) }
   catch(e){ rec=null; toast('مش عارف أشغّل الميكروفون. اكتب في الخانة.',6000); $('#txt').focus() }
@@ -555,7 +579,7 @@ function banner(){
   const c=cfg(),now=new Date().toTimeString().slice(0,5),td=today();
   if(!c.on||ui.done===td||Date.now()<(ui.snooze||0))return '';
   if(!txs().length)return '';
-  if(now>=(c.eve||'22:00')){
+  if(now>=(c.eve||'23:00')){
     const spent=sum(inScope().filter(t=>t.date===td),'exp');
     return `<div class="card"><div class="row"><b class="grow">سجلت كل مصروفات النهارده؟</b><span class="mut">${fmt(spent)} جنيه</span></div>
       <div class="row" style="margin-top:8px"><button class="p grow" data-act="done">أيوه</button>
@@ -580,9 +604,8 @@ function viewHome(){
     <div class="lbl">معاك في الحسابات</div>
     <div class="big" dir="ltr">${fmt(totalBalance())}</div>
     <div class="cur">جنيه</div>
-    <div class="hstats">
+    <div class="hstats" style="grid-template-columns:1fr">
       <div><div class="k">صرفت الشهر ده</div><div class="v">${fmt(spend)}</div></div>
-      <div><div class="k">دخل الشهر ده</div><div class="v">${fmt(inc)}</div></div>
     </div>
   </div>
   <div class="accs">
@@ -767,7 +790,7 @@ function renderSheet(){
   $('#sh').innerHTML=`
   <div class="sheethead"><h3>${S.mode==='edit'?'تعديل المعاملة':'معاملة جديدة'}</h3>
     <button data-act="sclose" aria-label="إغلاق">${ic('close','ic sm')}</button></div>
-  <div class="seg">${Object.entries(T).map(([k,l])=>`<button data-act="stype" data-v="${k}" class="${S.type===k?'sel':''}">${esc(l)}</button>`).join('')}</div>
+  <div class="seg" style="grid-template-columns:1fr 1fr">${[['exp','مصروف'],['tr','تحويل']].map(([k,l])=>`<button data-act="stype" data-v="${k}" class="${S.type===k?'sel':''}">${l}</button>`).join('')}</div>
   <div class="fld"><input id="sam" class="bigamt" type="number" inputmode="decimal" step="any" min="0"
     value="${S.amt===''?'':esc(S.amt)}" placeholder="0" aria-label="المبلغ"></div>
   ${S.type==='exp'?`<div class="fld"><label>الفئة</label><div class="catgrid">
